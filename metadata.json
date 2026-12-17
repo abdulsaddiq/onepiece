@@ -1,0 +1,7 @@
+{
+  "name": "GRAND LINE",
+  "description": "A One Piece-inspired AI chatbot with Devil Fruits, Haki, examinations, Sailmap, and inventory progression.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}

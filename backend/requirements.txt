@@ -1,0 +1,15 @@
+fastapi
+uvicorn
+sqlalchemy
+pydantic
+pydantic-settings
+httpx
+python-multipart
+pypdf
+python-docx
+openpyxl
+faster-whisper
+google-genai
+psycopg[binary]
+google-cloud-storage
+PyJWT
