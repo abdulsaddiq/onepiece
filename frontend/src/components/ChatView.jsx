@@ -25,7 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { CompassRose, DevilFruitIllustration, HakiIllustration } from "../assets/illustrations";
-import { buildApiUrl, buildAuthAssetUrl, getAuthToken, authFetch } from "../config/api";
+import { buildApiUrl, buildAuthAssetUrl, authFetch } from "../config/api";
 import { POWER_ABILITIES } from "./world/PowerSelectorPanel";
 
 const ACCEPTED_EXTENSIONS = new Set([
@@ -554,10 +554,6 @@ export default function ChatView({
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open("POST", buildApiUrl("/api/attachments/upload"));
-      const token = getAuthToken();
-      if (token) {
-        xhr.setRequestHeader("Authorization", `Bearer ${token}`);
-      }
       xhr.upload.onprogress = event => {
         if (event.lengthComputable) {
           setUploadProgress(Math.round((event.loaded / event.total) * 100));

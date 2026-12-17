@@ -6,7 +6,9 @@ import {
   CheckCircle2,
   ChevronRight,
   Compass,
+  Crosshair,
   Crown,
+  Flame,
   Lock,
   Shield,
   Sparkles,
@@ -17,9 +19,17 @@ import {
   X,
 } from "lucide-react";
 import { CompassRose, HakiIllustration } from "../assets/illustrations";
-import { PIRATE_AVATARS } from "./AuthScreen";
 import DevilFruitArt from "./world/DevilFruitArt";
 import { POWER_ABILITIES } from "./world/PowerSelectorPanel";
+
+export const PIRATE_AVATARS = [
+  { id: "navigator", label: "Navigator", Icon: Compass },
+  { id: "swordsman", label: "Swordsman", Icon: Swords },
+  { id: "captain", label: "Captain", Icon: Crown },
+  { id: "scholar", label: "Scholar", Icon: BookOpen },
+  { id: "chef", label: "Blaze", Icon: Flame },
+  { id: "sniper", label: "Marksman", Icon: Crosshair },
+];
 
 function playChestChime(opening, enabled) {
   if (!enabled || typeof window === "undefined") return;

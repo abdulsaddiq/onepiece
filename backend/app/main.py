@@ -9,7 +9,6 @@ import re
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
@@ -31,7 +30,6 @@ from .models import (
 )
 from .services.ai_service import build_system_prompt, get_provider
 from .services.attachment_service import safe_delete_file, save_upload_file
-from .services.auth_service import create_access_token, decode_access_token, hash_password, verify_password
 from .services.document_service import extract_document_text, select_relevant_chunks
 from .services.rate_limit_service import check_rate_limit
 from .services.storage_service import get_backend_for_path
@@ -44,8 +42,6 @@ from .services.voice_service import (
 )
 
 ALLOWED_AVATARS = {"navigator", "swordsman", "captain", "scholar", "chef", "sniper"}
-_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-_bearer_scheme = HTTPBearer(auto_error=False)
 
 DUEL_DIFFICULTIES = {
     "grand_line": {"label": "Grand Line", "enemy_hp": 110, "enemy_atk": (12, 19), "bounty": 300},
@@ -58,6 +54,11 @@ DUEL_DIFFICULTIES = {
 async def lifespan(app: FastAPI):
     # Create tables if missing on fresh databases; never overwrite or auto-migrate existing records.
     Base.metadata.create_all(bind=engine)
+    db = next(get_db())
+    try:
+        ensure_default_user(db)
+    finally:
+        db.close()
     yield
 
 
@@ -71,7 +72,7 @@ app.add_middleware(
     allow_origins=_cors_origins,
     allow_credentials=_allow_credentials,
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization", "Accept", "X-Requested-With"],
+    allow_headers=["Content-Type", "Accept", "X-Requested-With"],
 )
 
 
@@ -125,131 +126,30 @@ def ensure_user_inventory(db: Session, user_id: int) -> None:
         db.commit()
 
 
-def _resolve_user_from_token(token: str, db: Session) -> User:
-    try:
-        payload = decode_access_token(token)
-        user_id = int(payload.get("sub", ""))
-    except (ValueError, TypeError) as exc:
-        raise HTTPException(status_code=401, detail="Invalid or expired authentication token.") from exc
-
-    user = db.query(User).filter_by(id=user_id).first()
-    if not user:
-        raise HTTPException(status_code=401, detail="Authenticated user no longer exists.")
-    return user
-
-
-def get_current_user(
-    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
-    db: Session = Depends(get_db),
-) -> User:
-    if not credentials or credentials.scheme.lower() != "bearer" or not credentials.credentials:
-        raise HTTPException(status_code=401, detail="Authentication required.")
-    return _resolve_user_from_token(credentials.credentials, db)
-
-
-def get_current_user_for_media(
-    token: str | None = Query(default=None),
-    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
-    db: Session = Depends(get_db),
-) -> User:
-    raw_token = credentials.credentials if credentials and credentials.scheme.lower() == "bearer" else token
-    if not raw_token:
-        raise HTTPException(status_code=401, detail="Authentication required.")
-    return _resolve_user_from_token(raw_token, db)
-
-
-class RegisterRequest(BaseModel):
-    username: str = Field(..., min_length=2, max_length=48)
-    password: str = Field(..., min_length=8, max_length=128)
-    email: str | None = Field(default=None, max_length=254)
-    title: str | None = Field(default="Rookie Navigator", max_length=64)
-    avatar: str | None = Field(default="navigator", max_length=32)
-
-
-class LoginRequest(BaseModel):
-    username: str | None = Field(default=None, max_length=254)
-    identifier: str | None = Field(default=None, max_length=254)
-    email: str | None = Field(default=None, max_length=254)
-    password: str = Field(..., min_length=1, max_length=128)
-
-
-@app.post("/api/auth/register")
-def register(request: RegisterRequest, http_req: Request, db: Session = Depends(get_db)):
-    check_rate_limit("auth", _client_ip(http_req), settings.rate_limit_auth_per_minute)
-    username = request.username.strip()[:48]
-    if len(username) < 2:
-        raise HTTPException(status_code=400, detail="Pirate username must be at least 2 characters long.")
-    if len(request.password) < 8:
-        raise HTTPException(status_code=400, detail="Password must be at least 8 characters long.")
-
-    existing_username = db.query(User).filter(func.lower(User.username) == username.lower()).first()
-    if existing_username:
-        raise HTTPException(status_code=409, detail="An account with this pirate username already exists.")
-
-    raw_email = (request.email or "").strip().lower()
-    email: str | None = None
-    if raw_email:
-        if not _EMAIL_RE.match(raw_email):
-            raise HTTPException(status_code=400, detail="Please enter a valid email address or leave email blank.")
-        existing_email = db.query(User).filter(func.lower(User.email) == raw_email).first()
-        if existing_email:
-            raise HTTPException(status_code=409, detail="An account with this email already exists.")
-        email = raw_email
-
-    avatar = (request.avatar or "navigator").strip().lower()
-    if avatar not in ALLOWED_AVATARS:
-        avatar = "navigator"
-    title = (request.title or "Rookie Navigator").strip()[:64] or "Rookie Navigator"
-
+def ensure_default_user(db: Session) -> User:
+    user = db.query(User).filter_by(id=1).first()
+    if user:
+        return user
     user = User(
-        email=email,
-        password_hash=hash_password(request.password),
-        username=username,
-        title=title,
-        avatar=avatar,
+        id=1,
+        username="Straw Voyager",
+        title="Rookie Navigator",
+        avatar="navigator",
         bounty=0,
     )
     db.add(user)
     db.commit()
     db.refresh(user)
     ensure_user_inventory(db, user.id)
-
-    token = create_access_token(user.id, email=user.email or "", username=user.username)
-    return {"access_token": token, "token_type": "bearer", "user": _serialize_user(user)}
+    return user
 
 
-@app.post("/api/auth/login")
-def login(request: LoginRequest, http_req: Request, db: Session = Depends(get_db)):
-    check_rate_limit("auth", _client_ip(http_req), settings.rate_limit_auth_per_minute)
-    login_id = (request.username or request.identifier or request.email or "").strip()
-    if not login_id:
-        raise HTTPException(status_code=400, detail="Pirate username is required.")
-
-    if "@" in login_id:
-        user = (
-            db.query(User)
-            .filter(or_(func.lower(User.email) == login_id.lower(), func.lower(User.username) == login_id.lower()))
-            .first()
-        )
-    else:
-        user = db.query(User).filter(func.lower(User.username) == login_id.lower()).first()
-
-    if not user or not verify_password(request.password, user.password_hash):
-        raise HTTPException(status_code=401, detail="Invalid username or password.")
-
-    ensure_user_inventory(db, user.id)
-    token = create_access_token(user.id, email=user.email or "", username=user.username)
-    return {"access_token": token, "token_type": "bearer", "user": _serialize_user(user)}
+def get_current_user(db: Session = Depends(get_db)) -> User:
+    return ensure_default_user(db)
 
 
-@app.post("/api/auth/logout")
-def logout():
-    return {"ok": True}
-
-
-@app.get("/api/auth/me")
-def auth_me(current_user: User = Depends(get_current_user)):
-    return _serialize_user(current_user)
+def get_current_user_for_media(db: Session = Depends(get_db)) -> User:
+    return ensure_default_user(db)
 
 
 class ChatRequest(BaseModel):

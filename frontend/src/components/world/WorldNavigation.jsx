@@ -5,7 +5,6 @@ import {
   BookOpen,
   Compass,
   History,
-  LogOut,
   Map as MapIcon,
   Menu,
   MessageCircle,
@@ -128,18 +127,6 @@ export default function WorldNavigation({ page, setPage, onReturnHome, bounty, o
             <span className="rigging-user-name" title={user.username}>
               {user.username}
             </span>
-            {onLogout && (
-              <button
-                type="button"
-                className="rigging-logout-btn"
-                onClick={onLogout}
-                title="Log out"
-                aria-label="Log out"
-              >
-                <LogOut size={13} />
-                <span>Log Out</span>
-              </button>
-            )}
           </div>
         )}
       </aside>
@@ -186,19 +173,6 @@ export default function WorldNavigation({ page, setPage, onReturnHome, bounty, o
               </button>
             ))}
           </div>
-          {onLogout && (
-            <button
-              type="button"
-              className="rigging-logout-btn mobile-logout-btn"
-              onClick={() => {
-                setMobileOpen(false);
-                onLogout();
-              }}
-            >
-              <LogOut size={14} />
-              <span>Log Out ({user?.username || "Pirate"})</span>
-            </button>
-          )}
         </div>
       )}
     </>

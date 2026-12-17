@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { Anchor, Compass, Shield, X } from "lucide-react";
-import AuthScreen from "./components/AuthScreen";
 import IntroScreen from "./components/IntroScreen";
 import PowerAwakening from "./components/PowerAwakening";
 import SailmapView from "./components/SailmapView";
@@ -14,23 +13,20 @@ import WorldNavigation from "./components/world/WorldNavigation";
 import CharacterInteraction from "./components/world/CharacterInteraction";
 import CharacterChatOverlay from "./components/world/CharacterChatOverlay";
 import WorldObjects from "./components/world/WorldObjects";
-import {
-  apiFetch as api,
-  clearAuthSession,
-  getAuthToken,
-  getStoredUser,
-  setAuthSession,
-  setUnauthorizedHandler,
-} from "./config/api";
+import { apiFetch as api } from "./config/api";
 import "./index.css";
 import "./styles/world.css";
 
 export default function App() {
   const reduced = useReducedMotion();
-  const [entered, setEntered] = useState(() => localStorage.getItem("grand-line-entered") === "true" || Boolean(getAuthToken()));
-  const [authToken, setAuthToken] = useState(() => getAuthToken());
-  const [currentUser, setCurrentUser] = useState(() => getStoredUser());
-  const [authChecking, setAuthChecking] = useState(() => Boolean(getAuthToken()));
+  const [entered, setEntered] = useState(() => localStorage.getItem("grand-line-entered") === "true");
+  const [currentUser, setCurrentUser] = useState({
+    id: 1,
+    username: "Straw Voyager",
+    title: "Rookie Navigator",
+    avatar: "navigator",
+    bounty: 0,
+  });
   const [page, setPage] = useState("chat");
   const [chatOpen, setChatOpen] = useState(false);
   const [companionState, setCompanionState] = useState("sleeping");
@@ -58,66 +54,6 @@ export default function App() {
     animTimersRef.current = [];
   }, []);
 
-  const handleLogout = useCallback(() => {
-    if (getAuthToken()) {
-      api("/auth/logout", { method: "POST", skipUnauthorizedCallback: true }).catch(() => {});
-    }
-    clearAuthSession();
-    clearAnimTimers();
-    setAuthToken("");
-    setCurrentUser(null);
-    setPowers([]);
-    setBounty(0);
-    setActiveConversationId(null);
-    setChatOpen(false);
-    setCompanionState("sleeping");
-    setCompanionReaction("idle");
-    setPage("chat");
-  }, [clearAnimTimers]);
-
-  useEffect(() => {
-    setUnauthorizedHandler(() => {
-      clearAnimTimers();
-      setAuthToken("");
-      setCurrentUser(null);
-      setPowers([]);
-      setBounty(0);
-      setActiveConversationId(null);
-      setChatOpen(false);
-      setCompanionState("sleeping");
-      setPage("chat");
-    });
-    return () => setUnauthorizedHandler(null);
-  }, [clearAnimTimers]);
-
-  useEffect(() => {
-    if (!authToken) {
-      setAuthChecking(false);
-      return;
-    }
-    let active = true;
-    setAuthChecking(true);
-    api("/auth/me")
-      .then(user => {
-        if (!active) return;
-        setCurrentUser(user);
-        setBounty(user.bounty || 0);
-        setAuthSession(authToken, user);
-      })
-      .catch(() => {
-        if (!active) return;
-        clearAuthSession();
-        setAuthToken("");
-        setCurrentUser(null);
-      })
-      .finally(() => {
-        if (active) setAuthChecking(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [authToken]);
-
   useEffect(() => {
     return () => clearAnimTimers();
   }, [clearAnimTimers]);
@@ -125,7 +61,7 @@ export default function App() {
   const currentUserId = currentUser?.id;
 
   useEffect(() => {
-    if (!authToken || !currentUserId) return;
+    if (!currentUserId) return;
     api("/powers").then(setPowers).catch(() => {});
     api("/profile")
       .then(p => {
@@ -135,14 +71,13 @@ export default function App() {
         );
       })
       .catch(() => {});
-  }, [authToken, currentUserId]);
+  }, [currentUserId]);
 
   useEffect(() => {
     const equipped = powers.find(p => p.type === "devil_fruit" && p.equipped) || powers.find(p => p.equipped);
     document.documentElement.dataset.theme = equipped?.id || "default";
-    if (!authToken || !currentUserId) return;
     api("/profile").then(p => setBounty(p.bounty || 0)).catch(() => {});
-  }, [powers, authToken, currentUserId]);
+  }, [powers, currentUserId]);
 
   const openExam = useCallback(id => {
     setExamPowerId(id);
@@ -161,16 +96,6 @@ export default function App() {
   const enter = () => {
     localStorage.setItem("grand-line-entered", "true");
     setEntered(true);
-  };
-
-  const handleAuthenticated = user => {
-    localStorage.setItem("grand-line-entered", "true");
-    setEntered(true);
-    setAuthToken(getAuthToken());
-    setCurrentUser(user);
-    setBounty(user?.bounty || 0);
-    setPage("chat");
-    setChatSessionKey(k => k + 1);
   };
 
   const wakeAndOpenChat = useCallback(() => {
@@ -269,30 +194,6 @@ export default function App() {
 
   if (!entered) return <IntroScreen onEnter={enter} />;
 
-  if (authChecking) {
-    return (
-      <main className="intro auth-screen">
-        <div className="intro-stars" />
-        <div className="auth-card parchment-sheet auth-loading">
-          <Compass size={28} />
-          <p>Verifying pirate credentials...</p>
-        </div>
-      </main>
-    );
-  }
-
-  if (!authToken || !currentUser) {
-    return (
-      <AuthScreen
-        onAuthenticated={handleAuthenticated}
-        onBackToIntro={() => {
-          localStorage.removeItem("grand-line-entered");
-          setEntered(false);
-        }}
-      />
-    );
-  }
-
   const equippedFruit = powers.find(p => p.type === "devil_fruit" && p.equipped);
   const equippedHaki = powers.find(p => p.type === "haki" && p.equipped);
 
@@ -307,7 +208,6 @@ export default function App() {
         bounty={bounty}
         onNewVoyage={startNewVoyage}
         user={currentUser}
-        onLogout={handleLogout}
       />
 
       {/* Toast Notification Stack */}
@@ -398,7 +298,6 @@ export default function App() {
                   setBounty(nextBounty);
                   setCurrentUser(prev => {
                     const next = prev ? { ...prev, bounty: nextBounty } : prev;
-                    if (next) setAuthSession(getAuthToken(), next);
                     return next;
                   });
                 }}
@@ -433,7 +332,6 @@ export default function App() {
                 onUserUpdate={updated =>
                   setCurrentUser(prev => {
                     const next = { ...(prev || {}), ...updated };
-                    setAuthSession(getAuthToken(), next);
                     return next;
                   })
                 }
