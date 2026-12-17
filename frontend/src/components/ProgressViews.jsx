@@ -3,6 +3,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import {
   Anchor,
   Award,
+  BookOpen,
   CheckCircle2,
   ChevronRight,
   Compass,
